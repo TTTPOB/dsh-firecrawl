@@ -1,14 +1,14 @@
 {
   "name": "@firecrawl/dsh-firecrawl",
   "description": "Firecrawl-backed search and fetch providers for the DeepSeek Harness web capability seam (ctx.web)",
-  "version": "0.2.0-fork3",
+  "version": "0.2.0-fork4",
   "author": "Firecrawl <support@firecrawl.dev>",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "packageManager": "pnpm@11.28.5",
   "engines": {
-    "node": ">=24.9"
+    "node": "^24.22.3 || >=26.13.1"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -56,27 +56,30 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-launch-environment": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-web": "0.2.2-rc.5"
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-launch-environment": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-web": "0.3.0-rc.1"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "3.19.0"
+    "@deepseek-ai/schemastery": "3.20.0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-launch-environment": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-tool-web": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-tool-executor-native": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-web": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session-data-persisted": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-launch-environment": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tool-web": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-web": "0.3.0-rc.1",
     "@types/node": "26.2.0",
     "js-yaml": "4.2.0",
     "tsdown": "0.22.2",
     "typescript": "^6.0.3",
     "vitest": "4.1.8",
-    "@deepseek-ai/cordis-plugin-loader": "1.1.0"
+    "@deepseek-ai/cordis-plugin-loader": "1.2.0"
   }
 }

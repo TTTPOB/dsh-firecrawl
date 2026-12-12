@@ -10,10 +10,7 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import SystemPromptRuntime from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { type ToolActivationContext } from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { caller, invoke, mountTools } from './invoke.ts'
 import * as toolWeb from '@deepseek-ai/dsh-tool-web'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import { describe, expect, it } from 'vitest'
@@ -29,34 +26,12 @@ const apiKey: string = envKey
 /** Explicit live composition; no bundle is installed by this package. */
 async function harness(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(SystemPromptRuntime)
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
   await ctx.plugin(WebRuntime, { searchProvider: 'firecrawl', fetchProvider: 'firecrawl' })
   await ctx.plugin(searchPlugin, { apiKey, ...(process.env.FIRECRAWL_BASE_URL ? { baseURL: process.env.FIRECRAWL_BASE_URL } : {}) })
   await ctx.plugin(fetchPlugin, { apiKey, onlyMainContent: false, ...(process.env.FIRECRAWL_BASE_URL ? { baseURL: process.env.FIRECRAWL_BASE_URL } : {}) })
   await ctx.plugin(toolWeb, { search: true, fetch: true, searchTimeoutMs: 60_000, fetchTimeoutMs: 60_000 })
   return ctx
-}
-
-let call = 0
-async function invoke(ctx: Context, name: string, args: unknown) {
-  const id = ToolCallId(`live-${call += 1}`)
-  const signal = new AbortController().signal
-  // These calls use only agent scope identity, not a model loop or Session log.
-  const agent = {} as ToolActivationContext['agent']
-  const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'live', model: 'live' }, signal })
-  try {
-    const batch = await ctx.tools.execute({
-      calls: [{ type: 'tool-call', id, name, arguments: JSON.stringify(args) }],
-      agent, toolSet, signal,
-    })
-    expect(batch.results).toHaveLength(1)
-    expect(batch.results[0]!.callId).toBe(id)
-    return batch.results[0]!.result
-  } finally {
-    toolSet.dispose()
-  }
 }
 
 /** Flatten a tool result's content blocks to the text the model would read. */
@@ -71,8 +46,9 @@ function report(check: string, detail: Record<string, unknown>): void {
 describe('model-facing tool surface', () => {
   it('registers both web tools once the providers are mounted', async () => {
     const ctx = await harness()
-    expect(ctx.tools.get('web_search')).toBeDefined()
-    expect(ctx.tools.get('web_fetch')).toBeDefined()
+    const agent = await caller(ctx)
+    expect(ctx.tools.get('web_search', agent)).toBeDefined()
+    expect(ctx.tools.get('web_fetch', agent)).toBeDefined()
     report('tools-registered', { tools: ['web_search', 'web_fetch'] })
   })
 
