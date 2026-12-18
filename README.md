@@ -1,6 +1,6 @@
 # Firecrawl fetch provider for DeepSeek Harness
 
-`@firecrawl/dsh-firecrawl@0.2.0-fork5` provides Firecrawl search and fetch plugins for DSH `0.3.0-rc.1`. The root entry registers search; `/fetch` registers fetch independently, allowing another search provider such as DeepSeek to remain selected. Both entries expose named `name`, `inject`, `Config`, and `apply` exports.
+`@firecrawl/dsh-firecrawl@0.2.0-fork6` provides Firecrawl search and fetch plugins for DSH `0.3.0-rc.1`. The root entry registers search; `/fetch` registers fetch independently, allowing another search provider such as DeepSeek to remain selected. Both entries expose named `name`, `inject`, `Config`, and `apply` exports.
 
 The package declares a `dsh.bundle` (`./cordis.patch.yml`) mounting a single `@firecrawl/dsh-firecrawl/bundle` row (`id: firecrawl`). By default, fetch is enabled and search is disabled; override `id: firecrawl` in the profile patch to toggle `search.enabled` / `fetch.enabled` independently and pass sub-plugin configuration. When both toggles are false, the bundle row stays active without injecting `ctx.web`. With `auto-install-peers=false`, the official DSH profile resolver supplies its shared Cordis, launch-environment, and Web peers from the Host installation. The caller owns provider selection, credentials, and deployment configuration.
 
