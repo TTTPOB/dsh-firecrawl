@@ -1,0 +1,6 @@
+# Mount one configurable Firecrawl bundle row. Fetch is enabled and search is
+# disabled by default; override `id: firecrawl` in the profile patch to toggle
+# either capability or supply endpoint/credential configuration.
+- insert:
+    - id: firecrawl
+      name: '@firecrawl/dsh-firecrawl/bundle'

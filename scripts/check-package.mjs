@@ -36,8 +36,17 @@ for (const [subpath, entry] of Object.entries(manifest.exports ?? {})) {
 
 if (!shipped.has('LICENSE')) failures.push('LICENSE is not in the tarball')
 
-// Metadata is resolved from the complete plugin specifier, including /fetch.
-for (const prefix of ['', '/fetch']) {
+// Bundle patch must be declared and included in the tarball.
+const bundlePatch = manifest.dsh?.bundle?.patch
+if (typeof bundlePatch === 'string') {
+  const target = bundlePatch.replace(/^\.\//, '')
+  if (!shipped.has(target)) failures.push(`dsh.bundle.patch points at ${target}, which is not in the tarball`)
+} else {
+  failures.push('package.json must declare dsh.bundle.patch')
+}
+
+// Metadata is resolved from the complete plugin specifier, including /fetch and /bundle.
+for (const prefix of ['', '/fetch', '/bundle']) {
   for (const language of ['en', 'zh']) {
     const target = manifest.exports['.' + prefix + '/locale/*.json'].replace('*', language).replace(/^\.\//, '')
     if (!shipped.has(target)) failures.push(`missing ${prefix || '/'} locale ${language}`)

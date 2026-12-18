@@ -1,10 +1,10 @@
 # dsh-firecrawl 开发约定
 
-`@firecrawl/dsh-firecrawl` 为 DSH 提供 Firecrawl search 与 fetch provider。根入口注册 search，`/fetch` 独立注册 fetch，因此可以保留另一个 search provider。两个入口都导出命名的 `name`、`inject`、`Config`、`apply`。
+`@firecrawl/dsh-firecrawl` 为 DSH 提供 Firecrawl search 与 fetch provider。根入口注册 search，`/fetch` 独立注册 fetch，因此可以保留另一个 search provider。`/bundle` 入口作为薄封装供 `dsh.bundle`（`cordis.patch.yml`）挂载，按 `search.enabled`（默认 `false`）与 `fetch.enabled`（默认 `true`）独立启停子插件；两项均关闭时不注入 `web` 也保持 `active`。
 
 ## 边界
 
-- **不贡献自动 `dsh.bundle` 配置。** 本包是独立的 profile dependency。
+- `cordis.patch.yml` 只插入单个 `id: firecrawl` 行（`@firecrawl/dsh-firecrawl/bundle`），不修改 `ctx.web` 的 provider 选择；`.` 与 `./fetch` 入口保持向后兼容。
 - 调用方拥有 provider 选择、凭据与部署配置。
 - fetch provider 必须可回收：注册 `ctx.web` 的 dispose 型 provider，发送 `POST /v2/scrape`，返回带页面 HTTP 状态的解码 HTML/文本，并按 `maxBodyChars`（默认 100000）截断正文；网络/API 错误与取消转为类型化 Web 错误。
 - 凭据来自 `apiKey` 配置或启动环境的 `FIRECRAWL_API_KEY`。不要把凭据写入日志、错误信息或模型可见输出。
