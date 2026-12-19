@@ -15,12 +15,15 @@ import type {
 } from '@deepseek-ai/dsh-web'
 import {
   FIRECRAWL_PROVIDER_ID,
+  isCredentialReady,
   isPositiveInteger,
   isValidBaseUrl,
   normalizeBaseUrl,
   postFirecrawl,
   providerError,
+  requireApiKey,
 } from './http.ts'
+import type { FirecrawlCredentialOptions } from './http.ts'
 import type { FirecrawlScrapeResponse } from './types.ts'
 
 /** Label used in every error message this provider raises. */
@@ -33,9 +36,7 @@ export type FirecrawlFetchFormat = 'markdown' | 'html'
 export type FirecrawlProxy = 'auto' | 'basic' | 'stealth'
 
 /** Resolved provider options (the plugin's `apply` supplies every default). */
-export interface FirecrawlFetchProviderOptions {
-  /** Firecrawl API key. Empty/absent makes the provider unavailable. */
-  apiKey: string
+export interface FirecrawlFetchProviderOptions extends FirecrawlCredentialOptions {
   /** Endpoint base; `/v2/scrape` is appended. */
   baseURL: string
   /** Requested format. `markdown` decodes as `text`; `html` as `html`. */
@@ -67,8 +68,8 @@ export class FirecrawlFetchProvider implements WebFetchProvider {
   constructor(private readonly options: FirecrawlFetchProviderOptions) {}
 
   available(): boolean {
-    const { apiKey, baseURL, timeoutMs, maxBodyChars, maxUrlLength, maxAgeMs, waitForMs } = this.options
-    return apiKey.length > 0
+    const { apiKey, resolveApiKey, baseURL, timeoutMs, maxBodyChars, maxUrlLength, maxAgeMs, waitForMs } = this.options
+    return (resolveApiKey !== undefined || apiKey.length > 0)
       && isValidBaseUrl(baseURL)
       && isPositiveInteger(timeoutMs)
       && isPositiveInteger(maxBodyChars)
@@ -77,15 +78,20 @@ export class FirecrawlFetchProvider implements WebFetchProvider {
       && Number.isInteger(waitForMs) && waitForMs >= 0
   }
 
+  async ready(): Promise<boolean> {
+    return this.available() && await isCredentialReady(this.options)
+  }
+
   async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
     // Reject locally before the credential-bearing request goes out: a
     // `file://` or credential-carrying URL must never reach the API at all.
     assertFetchableUrl(request.url, this.options.maxUrlLength)
 
+    const apiKey = await requireApiKey(this.options)
     const endpoint = `${normalizeBaseUrl(this.options.baseURL)}/v2/scrape`
     const payload = await postFirecrawl<FirecrawlScrapeResponse>(
       endpoint,
-      this.options.apiKey,
+      apiKey,
       buildScrapeBody(request, this.options),
       LABEL,
       signal,

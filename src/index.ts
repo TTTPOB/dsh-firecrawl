@@ -11,14 +11,13 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-web'
-import { FIRECRAWL_DEFAULT_BASE_URL } from './http.ts'
+import { buildCredentialOptions, DEFAULT_API_KEY_ENV, FIRECRAWL_DEFAULT_BASE_URL } from './http.ts'
 import { FirecrawlSearchProvider } from './search-provider.ts'
 import type { FirecrawlSearchSource } from './search-provider.ts'
 
-export { FIRECRAWL_DEFAULT_BASE_URL, FIRECRAWL_PROVIDER_ID } from './http.ts'
+export { DEFAULT_API_KEY_ENV, FIRECRAWL_DEFAULT_BASE_URL, FIRECRAWL_PROVIDER_ID } from './http.ts'
 export { FirecrawlSearchProvider, buildSearchBody, mapNewsResult, mapSearchResponse, mapWebResult } from './search-provider.ts'
 export type { FirecrawlSearchProviderOptions, FirecrawlSearchSource } from './search-provider.ts'
 
@@ -31,10 +30,12 @@ export const inject = ['web']
 /** Default Firecrawl-side search timeout (ms), matching the API's own default. */
 export const DEFAULT_SEARCH_TIMEOUT_MS = 60_000
 
-/** Plugin config (all optional — `apply` fills env-var and schema defaults). */
+/** Plugin config (all optional — `apply` fills credential-ref and schema defaults). */
 export interface Config {
-  /** Firecrawl API key. Falls back to `$FIRECRAWL_API_KEY`. Empty → unavailable. */
+  /** Literal Firecrawl API key; when set (including empty string), overrides {@link apiKeyEnv}. */
   apiKey?: string
+  /** Credential reference resolved on each request via `ctx.credentials` (defaults to `FIRECRAWL_API_KEY`). */
+  apiKeyEnv?: string
   /** Endpoint base; `/v2/search` is appended. Defaults to the public API. */
   baseURL?: string
   /** Result arrays to request. Defaults to `['web']`. */
@@ -65,6 +66,7 @@ export interface Config {
 
 /** Complete config after schemastery applies every field default. */
 interface ResolvedConfig extends Config {
+  apiKeyEnv: string
   baseURL: string
   sources: FirecrawlSearchSource[]
   scrapeContent: boolean
@@ -73,6 +75,7 @@ interface ResolvedConfig extends Config {
 
 export const Config: z<Config, ResolvedConfig> = z.object({
   apiKey: z.string(),
+  apiKeyEnv: z.string().role('credential-ref').default(DEFAULT_API_KEY_ENV),
   baseURL: z.string().default(FIRECRAWL_DEFAULT_BASE_URL),
   sources: z.array(z.union(['web', 'news'] as const)).default(['web']),
   limit: z.number().step(1).min(1),
@@ -89,9 +92,7 @@ export const Config: z<Config, ResolvedConfig> = z.object({
 /** Register the Firecrawl search provider with `ctx.web`. */
 export function apply(ctx: Context, config: ResolvedConfig): void {
   ctx.web.registerSearchProvider(new FirecrawlSearchProvider({
-    // Every environment layer may name this key: the product trusts the
-    // project it is launched in, and the managed store is not involved here.
-    apiKey: config.apiKey ?? launchEnvironmentOf(ctx).get('FIRECRAWL_API_KEY')?.value ?? '',
+    ...buildCredentialOptions(ctx, config.apiKey, config.apiKeyEnv),
     baseURL: config.baseURL,
     sources: config.sources,
     scrapeContent: config.scrapeContent,

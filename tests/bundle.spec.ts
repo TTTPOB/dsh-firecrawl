@@ -166,6 +166,49 @@ describe('bundle capability gating', () => {
     }
   })
 
+  it('forwards distinct apiKeyEnv references to search and fetch and tracks updates', async () => {
+    const api = stubApi()
+    const ctx = new Context()
+    const stored = new Map<string, string>([
+      ['SEARCH_REF', 'fc-bundle-search-1'],
+      ['FETCH_REF', 'fc-bundle-fetch-1'],
+    ])
+    try {
+      ctx.provide('credentials', {
+        resolve: async (ref: string) => {
+          const value = stored.get(ref)
+          return value === undefined ? undefined : { value, source: 'file' }
+        },
+        describe: async (ref: string) => ({ configured: stored.has(ref), writable: true }),
+      } as never)
+      await ctx.plugin(WebRuntime, {
+        searchProvider: FIRECRAWL_PROVIDER_ID,
+        fetchProvider: FIRECRAWL_PROVIDER_ID,
+      })
+      await ctx.plugin(bundlePlugin, {
+        search: { enabled: true, apiKeyEnv: 'SEARCH_REF' },
+        fetch: { enabled: true, apiKeyEnv: 'FETCH_REF' },
+      })
+      await ctx.web.search({ query: 'q' })
+      await ctx.web.fetch({ url: 'https://page.test/' })
+      expect(new Headers((api.mock.calls[0]![1] as RequestInit).headers).get('authorization'))
+        .toBe('Bearer fc-bundle-search-1')
+      expect(new Headers((api.mock.calls[1]![1] as RequestInit).headers).get('authorization'))
+        .toBe('Bearer fc-bundle-fetch-1')
+
+      stored.set('SEARCH_REF', 'fc-bundle-search-2')
+      stored.set('FETCH_REF', 'fc-bundle-fetch-2')
+      await ctx.web.search({ query: 'q2' })
+      await ctx.web.fetch({ url: 'https://page.test/2' })
+      expect(new Headers((api.mock.calls[2]![1] as RequestInit).headers).get('authorization'))
+        .toBe('Bearer fc-bundle-search-2')
+      expect(new Headers((api.mock.calls[3]![1] as RequestInit).headers).get('authorization'))
+        .toBe('Bearer fc-bundle-fetch-2')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('disposes both providers cleanly and remounts without duplicates', async () => {
     stubApi()
     const ctx = new Context()

@@ -14,12 +14,15 @@ import type {
 } from '@deepseek-ai/dsh-web'
 import {
   FIRECRAWL_PROVIDER_ID,
+  isCredentialReady,
   isPositiveInteger,
   isValidBaseUrl,
   normalizeBaseUrl,
   postFirecrawl,
   providerError,
+  requireApiKey,
 } from './http.ts'
+import type { FirecrawlCredentialOptions } from './http.ts'
 import type {
   FirecrawlNewsResult,
   FirecrawlSearchResponse,
@@ -33,9 +36,7 @@ const LABEL = 'Firecrawl search'
 export type FirecrawlSearchSource = 'web' | 'news'
 
 /** Resolved provider options (the plugin's `apply` supplies every default). */
-export interface FirecrawlSearchProviderOptions {
-  /** Firecrawl API key. Empty/absent makes the provider unavailable. */
-  apiKey: string
+export interface FirecrawlSearchProviderOptions extends FirecrawlCredentialOptions {
   /** Endpoint base; `/v2/search` is appended. */
   baseURL: string
   /** Result arrays to request. */
@@ -71,8 +72,8 @@ export class FirecrawlSearchProvider implements WebSearchProvider {
   constructor(private readonly options: FirecrawlSearchProviderOptions) {}
 
   available(): boolean {
-    const { apiKey, baseURL, sources, limit, maxCharsPerResult, timeoutMs } = this.options
-    return apiKey.length > 0
+    const { apiKey, resolveApiKey, baseURL, sources, limit, maxCharsPerResult, timeoutMs } = this.options
+    return (resolveApiKey !== undefined || apiKey.length > 0)
       && isValidBaseUrl(baseURL)
       && sources.length > 0
       && isPositiveInteger(timeoutMs)
@@ -80,11 +81,16 @@ export class FirecrawlSearchProvider implements WebSearchProvider {
       && (maxCharsPerResult === undefined || isPositiveInteger(maxCharsPerResult))
   }
 
+  async ready(): Promise<boolean> {
+    return this.available() && await isCredentialReady(this.options)
+  }
+
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
+    const apiKey = await requireApiKey(this.options)
     const endpoint = `${normalizeBaseUrl(this.options.baseURL)}/v2/search`
     const payload = await postFirecrawl<FirecrawlSearchResponse>(
       endpoint,
-      this.options.apiKey,
+      apiKey,
       buildSearchBody(request, this.options),
       LABEL,
       signal,

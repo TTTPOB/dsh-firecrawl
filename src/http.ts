@@ -5,6 +5,8 @@
  * @module @firecrawl/dsh-firecrawl/http
  */
 
+import type { Context } from '@deepseek-ai/cordis'
+import { credentialRef, credentialRefConfigured, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import { WebError } from '@deepseek-ai/dsh-web'
 
 /** Default Firecrawl API origin; the versioned path is appended per operation. */
@@ -13,8 +15,74 @@ export const FIRECRAWL_DEFAULT_BASE_URL = 'https://api.firecrawl.dev'
 /** Stable id both providers register under, one per capability registry. */
 export const FIRECRAWL_PROVIDER_ID = 'firecrawl'
 
+/** Default credential reference name resolved through `ctx.credentials`. */
+export const DEFAULT_API_KEY_ENV = 'FIRECRAWL_API_KEY'
+
 /** Attribution header sent on every request. Bump with the package version. */
-export const USER_AGENT = '@firecrawl/dsh-firecrawl/0.2.0-fork6 (+https://github.com/firecrawl/dsh-firecrawl)'
+export const USER_AGENT = '@firecrawl/dsh-firecrawl/0.2.0-fork7 (+https://github.com/firecrawl/dsh-firecrawl)'
+
+/** Credential source attached to a Firecrawl provider. */
+export interface FirecrawlCredentialOptions {
+  /** Literal API key; empty string suppresses fallback unless `resolveApiKey` is set. */
+  apiKey: string
+  /** Per-request reference resolver; takes effect when no literal `apiKey` was supplied. */
+  resolveApiKey?: () => Promise<string | undefined>
+  /** Presence check used by `ready()` without reading the secret value. */
+  isConfigured?: () => Promise<boolean>
+}
+
+/**
+ * Build credential options from plugin config.
+ * An explicit literal `apiKey` (including `''`) stays authoritative; otherwise
+ * `apiKeyEnv` is resolved on each request through `resolveCredentialRef`.
+ */
+export function buildCredentialOptions(
+  ctx: Context,
+  apiKey: string | undefined,
+  apiKeyEnv: string,
+): FirecrawlCredentialOptions {
+  if (apiKey !== undefined) return { apiKey }
+  const ref = credentialRef(apiKeyEnv)
+  return {
+    apiKey: '',
+    resolveApiKey: () => resolveCredentialRef(ctx, ref),
+    isConfigured: () => credentialRefConfigured(ctx, ref),
+  }
+}
+
+/** Return the bearer key for one request, or fail unavailable when absent/empty. */
+export async function requireApiKey(options: FirecrawlCredentialOptions): Promise<string> {
+  const key = options.resolveApiKey !== undefined
+    ? await options.resolveApiKey()
+    : options.apiKey
+  if (key === undefined || key.length === 0) {
+    throw new WebError(
+      `configured web provider "${FIRECRAWL_PROVIDER_ID}" is registered but unavailable`,
+      'WEB_PROVIDER_CONFIGURED_UNAVAILABLE',
+    )
+  }
+  return key
+}
+
+/** Check whether a request currently has a configured credential without leaking values. */
+export async function isCredentialReady(options: FirecrawlCredentialOptions): Promise<boolean> {
+  if (options.isConfigured !== undefined) {
+    try {
+      return await options.isConfigured()
+    } catch {
+      return false
+    }
+  }
+  if (options.resolveApiKey !== undefined) {
+    try {
+      const value = await options.resolveApiKey()
+      return value !== undefined && value.length > 0
+    } catch {
+      return false
+    }
+  }
+  return options.apiKey.length > 0
+}
 
 /** A Firecrawl response envelope: `success` plus the failure detail fields. */
 interface Envelope {

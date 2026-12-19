@@ -4,7 +4,12 @@
  * fallback, and fiber-scoped disposal.
  */
 
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import LocalCredentialProvider from '@deepseek-ai/dsh-credentials-local'
 import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -32,6 +37,7 @@ const scrapeOk = { success: true, data: { markdown: 'body', metadata: { url: 'ht
 describe('search plugin config', () => {
   it('materializes the documented defaults', () => {
     expect(searchPlugin.Config({})).toEqual({
+      apiKeyEnv: searchPlugin.DEFAULT_API_KEY_ENV,
       baseURL: searchPlugin.FIRECRAWL_DEFAULT_BASE_URL,
       sources: ['web'],
       scrapeContent: false,
@@ -72,6 +78,7 @@ describe('search plugin config', () => {
 describe('fetch plugin config', () => {
   it('materializes the documented defaults', () => {
     expect(fetchPlugin.Config({})).toEqual({
+      apiKeyEnv: fetchPlugin.DEFAULT_API_KEY_ENV,
       baseURL: fetchPlugin.FIRECRAWL_DEFAULT_BASE_URL,
       format: 'markdown',
       onlyMainContent: true,
@@ -190,6 +197,107 @@ describe('fetch plugin registration', () => {
     await ctx.web.fetch({ url: 'https://a.test' })
     expect(new Headers((api.mock.calls[0]![1] as RequestInit).headers).get('authorization'))
       .toBe('Bearer fc-test-environment')
+  })
+})
+
+describe('ctx.credentials resolution', () => {
+  async function withCredentialStore(fn: (ctx: Context) => Promise<void>): Promise<void> {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-firecrawl-creds-'))
+    const ctx = new Context()
+    try {
+      ctx.provide('launchEnvironment', createLaunchEnvironmentSnapshot([]))
+      await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+      await fn(ctx)
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+
+  it('uses stored credentials and picks up rotated values without restart for search', async () => {
+    const api = stubApi(searchOk)
+    await withCredentialStore(async (ctx) => {
+      const refName = 'CUSTOM_FC_SEARCH_KEY'
+      const ref = credentialRef(refName)
+      await ctx.plugin(WebRuntime, { searchProvider: 'firecrawl' })
+      await ctx.plugin(searchPlugin, { apiKeyEnv: refName })
+
+      expect(await ctx.web.searchReady()).toBe(false)
+      await expect(ctx.web.search({ query: 'q' }))
+        .rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE' })
+      expect(api).not.toHaveBeenCalled()
+
+      await ctx.credentials.set(ref, 'fc-rotated-one')
+      expect(await ctx.web.searchReady()).toBe(true)
+      await ctx.web.search({ query: 'q' })
+      expect(new Headers((api.mock.calls[0]![1] as RequestInit).headers).get('authorization'))
+        .toBe('Bearer fc-rotated-one')
+
+      await ctx.credentials.set(ref, 'fc-rotated-two')
+      await ctx.web.search({ query: 'q' })
+      expect(new Headers((api.mock.calls[1]![1] as RequestInit).headers).get('authorization'))
+        .toBe('Bearer fc-rotated-two')
+    })
+  })
+
+  it('uses stored credentials and picks up rotated values without restart for fetch', async () => {
+    const api = stubApi(scrapeOk)
+    await withCredentialStore(async (ctx) => {
+      const ref = credentialRef(fetchPlugin.DEFAULT_API_KEY_ENV)
+      await ctx.plugin(WebRuntime, { fetchProvider: 'firecrawl' })
+      await ctx.plugin(fetchPlugin, {})
+
+      expect(await ctx.web.fetchReady()).toBe(false)
+      await expect(ctx.web.fetch({ url: 'https://a.test' }))
+        .rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE' })
+      expect(api).not.toHaveBeenCalled()
+
+      await ctx.credentials.set(ref, 'fc-fetch-one')
+      expect(await ctx.web.fetchReady()).toBe(true)
+      await ctx.web.fetch({ url: 'https://a.test' })
+      expect(new Headers((api.mock.calls[0]![1] as RequestInit).headers).get('authorization'))
+        .toBe('Bearer fc-fetch-one')
+
+      await ctx.credentials.set(ref, 'fc-fetch-two')
+      await ctx.web.fetch({ url: 'https://a.test' })
+      expect(new Headers((api.mock.calls[1]![1] as RequestInit).headers).get('authorization'))
+        .toBe('Bearer fc-fetch-two')
+    })
+  })
+
+  it('prefers non-empty literal apiKey over stored credentials', async () => {
+    const api = stubApi(scrapeOk)
+    await withCredentialStore(async (ctx) => {
+      await ctx.credentials.set(credentialRef(fetchPlugin.DEFAULT_API_KEY_ENV), 'fc-store-key')
+      await ctx.plugin(WebRuntime, { fetchProvider: 'firecrawl' })
+      await ctx.plugin(fetchPlugin, { apiKey: 'fc-literal-key' })
+      await ctx.web.fetch({ url: 'https://a.test' })
+      expect(new Headers((api.mock.calls[0]![1] as RequestInit).headers).get('authorization'))
+        .toBe('Bearer fc-literal-key')
+    })
+  })
+
+  it('treats mounted credentials service as authoritative over launch environment', async () => {
+    const api = stubApi(scrapeOk)
+    const ctx = new Context()
+    try {
+      ctx.provide('launchEnvironment', createLaunchEnvironmentSnapshot([{
+        source: 'process',
+        values: { FIRECRAWL_API_KEY: 'fc-ambient-should-not-win' },
+      }]))
+      ctx.provide('credentials', {
+        resolve: async () => undefined,
+        describe: async () => ({ configured: false, writable: true }),
+      } as never)
+      await ctx.plugin(WebRuntime, { fetchProvider: 'firecrawl' })
+      await ctx.plugin(fetchPlugin, {})
+      expect(await ctx.web.fetchReady()).toBe(false)
+      await expect(ctx.web.fetch({ url: 'https://a.test' }))
+        .rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE' })
+      expect(api).not.toHaveBeenCalled()
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })
 

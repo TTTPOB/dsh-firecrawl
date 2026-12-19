@@ -7,14 +7,13 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-web'
-import { FIRECRAWL_DEFAULT_BASE_URL } from './http.ts'
+import { buildCredentialOptions, DEFAULT_API_KEY_ENV, FIRECRAWL_DEFAULT_BASE_URL } from './http.ts'
 import { FirecrawlFetchProvider } from './fetch-provider.ts'
 import type { FirecrawlFetchFormat, FirecrawlProxy } from './fetch-provider.ts'
 
-export { FIRECRAWL_DEFAULT_BASE_URL, FIRECRAWL_PROVIDER_ID } from './http.ts'
+export { DEFAULT_API_KEY_ENV, FIRECRAWL_DEFAULT_BASE_URL, FIRECRAWL_PROVIDER_ID } from './http.ts'
 export { FirecrawlFetchProvider, assertFetchableUrl, buildScrapeBody, mapScrapeResponse } from './fetch-provider.ts'
 export type { FirecrawlFetchFormat, FirecrawlFetchProviderOptions, FirecrawlProxy } from './fetch-provider.ts'
 
@@ -36,10 +35,12 @@ export const DEFAULT_MAX_BODY_CHARS = 100_000
 /** Default cached-page age (ms) Firecrawl may serve: two days, the API default. */
 export const DEFAULT_MAX_AGE_MS = 172_800_000
 
-/** Plugin config (all optional — `apply` fills env-var and schema defaults). */
+/** Plugin config (all optional — `apply` fills credential-ref and schema defaults). */
 export interface Config {
-  /** Firecrawl API key. Falls back to `$FIRECRAWL_API_KEY`. Empty → unavailable. */
+  /** Literal Firecrawl API key; when set (including empty string), overrides {@link apiKeyEnv}. */
   apiKey?: string
+  /** Credential reference resolved on each request via `ctx.credentials` (defaults to `FIRECRAWL_API_KEY`). */
+  apiKeyEnv?: string
   /** Endpoint base; `/v2/scrape` is appended. Defaults to the public API. */
   baseURL?: string
   /**
@@ -72,6 +73,7 @@ type ResolvedConfig = Required<Omit<Config, 'apiKey'>> & Pick<Config, 'apiKey'>
 
 export const Config: z<Config, ResolvedConfig> = z.object({
   apiKey: z.string(),
+  apiKeyEnv: z.string().role('credential-ref').default(DEFAULT_API_KEY_ENV),
   baseURL: z.string().default(FIRECRAWL_DEFAULT_BASE_URL),
   format: z.union(['markdown', 'html'] as const).default('markdown'),
   onlyMainContent: z.boolean().default(true),
@@ -88,7 +90,7 @@ export const Config: z<Config, ResolvedConfig> = z.object({
 /** Register the Firecrawl fetch provider with `ctx.web`. */
 export function apply(ctx: Context, config: ResolvedConfig): void {
   ctx.web.registerFetchProvider(new FirecrawlFetchProvider({
-    apiKey: config.apiKey ?? launchEnvironmentOf(ctx).get('FIRECRAWL_API_KEY')?.value ?? '',
+    ...buildCredentialOptions(ctx, config.apiKey, config.apiKeyEnv),
     baseURL: config.baseURL,
     format: config.format,
     onlyMainContent: config.onlyMainContent,
